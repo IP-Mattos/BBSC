@@ -10774,7 +10774,11 @@ constexpr s64 BbscHpPenaltyIntervalMs = 1'000;
 constexpr s32 BbscHpPenaltyEffectId = 9006;
 // The same 0.7 maxHpRate on the other phantom types (SpEffectParam, tools/gamedata/param.py):
 // 9026 invader (Sinister Bell; test 2026-10-05 "hp cut"), 9036 / 9046 / 9056 the other kinds.
-constexpr s32 BbscHpPenaltyOtherIds[] = {9026, 9036, 9046, 9056};
+// 4735 (maxHpRate 0.7143): test 2026-12-02, a guest who followed the host into a Chalice Dungeon
+// by a follow load had max HP 946 of 1324 (x0.7145) for the rest of the stay, and no listed effect
+// was left to clear. 4735 is the only SpEffectParam row that gives 946; that the game applies it
+// there is inferred from the number, so the "HP effects" line below shows what is really active.
+constexpr s32 BbscHpPenaltyOtherIds[] = {9026, 9036, 9046, 9056, 4735};
 s64 bbsc_hp_penalty_at_ms = 0;
 
 bool BbscHpPenaltyEnabled() {
@@ -10825,12 +10829,21 @@ void TickBbscHpPenalty() {
         return;
     }
     u64 node = ReadValue<u64>(manager, 0x08);
+    // Every effect cutting max HP right now, whatever its id (read before any write below), so a
+    // cut that is not in the lists shows up in the log by id. Logged when the set changes.
+    std::string cutting;
     for (int step = 0; step < 64 && node != 0; ++step) {
         if (!ReadablePointer(node, 0x60)) {
             return;
         }
         const s32 id = ReadValue<s32>(node, 0x40);
         const u64 param = ReadValue<u64>(node, 0x48);
+        if (ReadablePointer(param, 0x14)) {
+            const float cut = ReadValue<float>(param, 0x10);
+            if (cut > 0.05f && cut < 0.999f) {
+                cutting += fmt::format("{}{} at {:.4f}", cutting.empty() ? "" : ", ", id, cut);
+            }
+        }
         const bool penalty = id == BbscHpPenaltyEffectId ||
                              std::ranges::find(BbscHpPenaltyOtherIds, id) !=
                                  std::end(BbscHpPenaltyOtherIds);
@@ -10843,6 +10856,21 @@ void TickBbscHpPenalty() {
             }
         }
         node = ReadValue<u64>(node, 0x58);
+    }
+    static u64 effects_logged_chr = 0;
+    static std::string effects_logged;
+    if (player != effects_logged_chr || cutting != effects_logged) {
+        effects_logged_chr = player;
+        effects_logged = cutting;
+        s32 max_hp = -1;
+        if (ReadablePointer(player, 0x3B8)) {
+            const u64 data = ReadValue<u64>(ReadValue<u64>(player, 0x3B0), 0x20);
+            if (ReadablePointer(data, 0x100)) {
+                max_hp = ReadValue<s32>(data, 0xFC);
+            }
+        }
+        LOG_INFO(Debug, "BBSC HP effects: max HP {} - effects cutting max HP: {}", max_hp,
+                 cutting.empty() ? "none" : cutting);
     }
 }
 
