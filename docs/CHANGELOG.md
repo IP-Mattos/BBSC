@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-02 - repeated boss wipes in a Chalice Dungeon
+
+Not tested in game:
+- A guest keeps following the host back into a Chalice Dungeon after every boss wipe. The wipe reload lands the guest in
+  the Hunter's Dream, and each follow back counted toward the 3-attempt cap until the host changed map, so the third wipe
+  of one dungeon left the guest in the Dream at the host's dungeon coordinates, falling to its death again and again.
+  The count now starts again whenever a follow load arrives, and "BBSC warp together: host in map ... - not following"
+  is logged once when it gives up.
+- A guest respawns beside the host only when the host's map is the current one or a resident map of the same area.
+
 ## 2026-11-03 - fork changes for BBport 1.9.7
 
 Tested in game with two players:
