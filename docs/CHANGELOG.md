@@ -9,6 +9,10 @@ Not tested in game:
   The count now starts again whenever a follow load arrives, and "BBSC warp together: host in map ... - not following"
   is logged once when it gives up.
 - A guest respawns beside the host only when the host's map is the current one or a resident map of the same area.
+- A guest who followed the host into a Chalice Dungeon by a follow load had max HP 946 of 1324 (x0.7145) until leaving.
+  SpEffectParam 4735 (maxHpRate 0.7143) is the only row that gives that number, so it is cleared like the phantom HP
+  penalty (9006 and its siblings). That the game applies 4735 there is inferred; "BBSC HP effects:" now logs every effect
+  cutting max HP, by id, whenever that set changes.
 
 ## 2026-11-03 - fork changes for BBport 1.9.7
 
