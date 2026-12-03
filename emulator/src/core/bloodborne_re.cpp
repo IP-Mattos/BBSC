@@ -4912,6 +4912,7 @@ void TickBbscFollowHost() {
     static u32 target_map = 0;
     static u32 attempts_map = 0;
     static int attempts = 0;
+    static u32 gave_up_map = 0; // the map the give-up was logged for (once per run of failures)
     static bool stub_reload_pending = false; // the Chalice reload asked for, its load not seen yet
     if (!BbscWarpTogetherEnabled() || image_base == 0) {
         return;
@@ -5007,6 +5008,13 @@ void TickBbscFollowHost() {
             return; // arrived, let the map settle before placing the character
         }
         warping = false;
+        // The load arrived, so the count of follow loads that went nowhere starts again. Test
+        // 2026-12-02 (guest, Chalice boss): every wipe reload lands the guest in the Dream and
+        // needs one follow back; the count only reset when the host changed map, so the third
+        // wipe of one Chalice found the cap used up, no follow ran, and the guest fell through
+        // the Dream at the host's Chalice coordinates.
+        attempts = 0;
+        gave_up_map = 0;
         const u64 player = GetLocalPlayerCharacter();
         const u64 vtable = ReadablePointer(player, 0x08) ? ReadValue<u64>(player, 0) : 0;
         const u64 warp = ReadablePointer(vtable, 0x600) ? ReadValue<u64>(vtable, 0x5F8) : 0;
@@ -5119,7 +5127,17 @@ void TickBbscFollowHost() {
         attempts = 0;
     }
     if (attempts >= BbscFollowMaxAttempts && !stub_reload) { // the Chalice reload is counted apart
-        return; // gave up on this map; a new host map starts a fresh count
+        if (gave_up_map != host.packed_map) {
+            gave_up_map = host.packed_map;
+            LOG_WARNING(Debug,
+                        "BBSC warp together: host in map {:#x} (we are in {:#x}) - not following, "
+                        "{} follow loads in a row did not arrive",
+                        host.packed_map, here, attempts);
+            BBSC_TIMELINE("FOLLOW", "warp together: host in map {:#x} (we are in {:#x}) - not "
+                                    "following, {} follow loads in a row did not arrive",
+                          host.packed_map, here, attempts);
+        }
+        return; // gave up on this map; an arrival or a new host map starts a fresh count
     }
     // Load the host's world, not our own: its flags for that map first (sent every second).
     static u32 world_wait_map = 0;
@@ -8340,8 +8358,16 @@ bool BbscRespawnInPlace(std::string_view why) {
                 host_map = bbsc_follow_latest.packed_map;
             }
         }
+        // A resident map of another area is no ground under the host's coordinates: each area has
+        // its own coordinate frame. Test 2026-12-02 (guest, Chalice boss wipe): the guest stood in
+        // the Dream (0x15000000), the Chalice map (0x1d000000) was still listed as resident, and
+        // the guest was put at the host's Chalice coordinates in the Dream and fell to its death
+        // again and again.
+        const u32 here_map = GetCurrentPackedMap();
         partner_here = IsUsablePackedMap(host_map) &&
-                       (host_map == GetCurrentPackedMap() || BbscMapResident(host_map));
+                       (host_map == here_map ||
+                        (BbscMapArea(host_map) == BbscMapArea(here_map) &&
+                         BbscMapResident(host_map)));
         if (host_lamp != -1 && !BbscLampBlockLoaded(host_lamp)) {
             LOG_INFO(Debug, "BBSC respawn: host's lamp {} is in map {:#x}, not loaded here - "
                             "skipped",
